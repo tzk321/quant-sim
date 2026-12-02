@@ -1,92 +1,59 @@
-# 模拟量化交易系统 · 源码包
+# 量化模拟交易系统
 
-2026-12-02 导出版本。纯 Python 标准库实现，无需第三方依赖。
+一套本地运行的 A 股模拟量化交易系统：7 套策略并行、自动执行、可回测、可观察。
+纯 Python 标准库实现，不接入券商，不涉及真实资金。
 
-## 目录
+---
 
-```
-bot.py              稳健策略（周赛机器人）
-bot_aggr.py         激进策略
-botx.py             通用多策略引擎（cppi / mom / rev / brk / ai 五套共用）
-app.py              本地 HTTP 服务：K线、分时、盘口、报价、量化诊断、策略摘要
-daily.py            每日汇总任务
-index.html          前端（单页，WebView 直接加载）
-echarts.min.js      本地图表库（前端依赖）
-profiles/           其余五套策略的配置（cppi / mom / rev / brk / ai）
-bot-config.json     稳健策略参数
-aggr-config.json    激进策略参数
+## 项目简介
 
-backtest_ai.py          状态自适应策略日线回测器
-backtest_t*.py          ORB 做 T 回测与参数扫描
-verify_t*.py            做 T 策略核对脚本
-test_t_end2end.py       做 T 端到端用例
+大多数人炒股亏钱，不是因为不懂指标，而是因为**没有规则**：该止损时舍不得，该止盈时想再等等，亏了想加仓摊平。
 
-RULES.md                交易规则（T+1、费用、涨跌停等）
-STRATEGIES.md           七套策略速查
-QUANT_FRAMEWORK.md      策略说明书（正式版）
-QUANT_FULL_CHAIN.txt    全链路说明（数据、决策、自动化、LLM）
-ai-journal.md           状态自适应策略的决策日志模板
+这个项目把「规则」写成程序：什么时候买、买多少、什么条件卖、亏到哪一步收手，全部提前定义，机器严格执行。7 套策略各自独立运行、独立记账，用同一套行情和费用模型，跑一段时间后，用真实数字比较谁的逻辑更站得住。
 
-systemd/                systemd 服务与定时器
-open-check.sh           开盘核对脚本示例
-```
+它解决三件事：
 
-## 运行环境
+1. **决策纪律**——情绪不能修改已写好的规则
+2. **可验证**——每套策略都能在历史数据上回放，看收益、回撤、胜率、费用
+3. **可比较**——同一时间段、同一成本口径下，横向对比不同风格的表现
 
-- Linux，Python 3.8+（仅标准库）
-- 可访问公网行情接口（腾讯财经）
-- 每个策略一个独立进程，由 systemd timer 调度
+## 核心特性
 
-## 部署步骤
+- **7 套策略并行**：稳健、激进、CPPI 保本、动量轮动、均值回归、唐奇安突破、市场状态自适应
+- **独立账户**：每套一个 JSON 账本、一把文件锁、一个定时器，互不干扰
+- **统一因子模型**：均线结构、动量、MACD、RSI、量能、波动、回撤加权成 5–95 分
+- **完整交易约束**：100 股整手、T+1、涨停不追、佣金/印花/过户费逐笔记账
+- **日内增强**：开盘区间突破（ORB）对底仓做 T+0，不改变隔夜仓位
+- **自动化调度**：systemd timer 驱动，主策略 5 分钟一跳，做 T 每分钟一跳
+- **本地前端**：K 线、分时、五档、回放、交易、机器人矩阵一屏看完
+- **可回测**：日线收盘信号、次日开盘成交，含全部费用
+- **文档齐全**：策略说明书、全链路说明、交易规则、决策日志
 
-1. 把整个目录放到 `/root/amcp/sim`
-2. 初始化账本（每个策略一次）：
-   ```
-   cd /root/amcp/sim
-   python3 bot.py --init
-   python3 bot_aggr.py --init
-   for p in cppi mom rev brk ai; do python3 botx.py --profile $p --init; done
-   ```
-3. 安装服务：
-   ```
-   cp systemd/sim-*.service systemd/sim-*.timer /etc/systemd/system/
-   systemctl daemon-reload
-   systemctl enable --now sim-app sim-bot.timer sim-t.timer \
-       sim-aggr.timer sim-aggr-t.timer \
-       sim-x-cppi.timer sim-x-mom.timer sim-x-rev.timer sim-x-brk.timer sim-x-ai.timer
-   ```
-4. 打开 `http://127.0.0.1:8002` 查看前端
+## 快速开始
 
-## 常用命令
+```bash
+# 1. 放到任意目录
+mkdir -p /root/amcp/sim && cd /root/amcp/sim
+# 把仓库文件放进来
 
-```
-python3 bot.py --status                 # 稳健策略摘要
-python3 bot_aggr.py --status            # 激进策略摘要
-python3 botx.py --profile ai --status   # 单只策略摘要
-python3 botx.py --profile ai --force --dry   # 强制跑一跳但不落盘
-python3 backtest_ai.py --profile ai --json   # 回测
+# 2. 初始化账本（每套一次）
+python3 bot.py --init
+python3 bot_aggr.py --init
+for p in cppi mom rev brk ai; do python3 botx.py --profile $p --init; done
+
+# 3. 安装服务并启动
+cp systemd/sim-*.service systemd/sim-*.timer /etc/systemd/system/
+systemctl daemon-reload
+systemctl enable --now sim-app sim-bot.timer sim-t.timer \
+    sim-aggr.timer sim-aggr-t.timer \
+    sim-x-cppi.timer sim-x-mom.timer sim-x-rev.timer \
+    sim-x-brk.timer sim-x-ai.timer
+
+# 4. 打开前端
+# http://127.0.0.1:8002
 ```
 
-## 接口
-
-| 路径 | 说明 |
-|---|---|
-| `/api/kline?code=&klt=` | K 线 |
-| `/api/quote?code=` | 单只报价 |
-| `/api/quotes?codes=` | 批量报价 |
-| `/api/quant?code=` | 量化诊断（评分、指标、六策略共识） |
-| `/api/bot` | 稳健策略摘要 |
-| `/api/aggr` | 激进策略摘要 |
-| `/api/x` | 全部通用引擎策略汇总 |
-| `/api/x/<name>` | 单只（cppi / mom / rev / brk / ai） |
-
-## 说明
-
-- 全部为模拟撮合，不连接券商，不涉及真实资金。
-- 费用按佣金万 2.5（最低 5 元）、卖出印花 0.05%、过户 0.001% 计算。
-- 行情接口为公开网页接口，稳定性和频率限制不受控，生产使用请替换为合规数据源。
-- `app.py` 中的建议搜索 token 为公开接口使用，非私人凭证。
-- 四套经典策略参数未经完整回测，仅作同口径对照，详见 QUANT_FULL_CHAIN.txt 第八节。
+要求：Linux、Python 3.8+（仅标准库）、能访问公开行情接口。
 
 ## 架构
 
@@ -120,20 +87,64 @@ python3 backtest_ai.py --profile ai --json   # 回测
 | 策略 | 核心逻辑 | 持仓 | 单票 | 止盈/止损 |
 |---|---|---|---|---|
 | 稳健 | 综合评分 + 六策略共识，≥55 买 | 3 | 30% | 12% / 6% |
-| 激进 | 评分 + 动量 + 量比，≥50 买，分批建仓 | 6 | 15% | 8% / 5% |
-| CPPI | 敞口 = 3×(净值−9000)/净值 | 5 | 20% | 10% / 6% |
-| 动量轮动 | 20 日涨幅前 3，09:35 调仓 | 3 | 30% | 15% / 8% |
-| 均值回归 | RSI<30 + 回撤≥6% | 5 | 18% | 8% / 5% |
+| 激进 | 评分 + 动量 + 量比，≥50 买，10 点前分批 | 6 | 15% | 8% / 5% |
+| CPPI | 敞口 = min(90%, 3×(净值−9000)/净值) | 5 | 20% | 10% / 6% |
+| 动量轮动 | 20 日涨幅前 3，每日 09:35 调仓 | 3 | 30% | 15% / 8% |
+| 均值回归 | RSI14<30 且距 20 日高回撤≥6% | 5 | 18% | 8% / 5% |
 | 唐奇安突破 | 破 20 日高 + 量比≥1.2，2×ATR 止损 | 4 | 22% | 20% / 7% |
 | 状态自适应 | 市场广度切进攻/中性/防守 | 3/3/1 | 45/18/15% | 25% / 10% |
 
-另有日内做 T（开盘区间突破，ORB），对底仓做 T+0 增强，不改变隔夜仓位。
+完整规则见 [STRATEGIES.md](STRATEGIES.md)，正式说明书见 [QUANT_FRAMEWORK.md](QUANT_FRAMEWORK.md)。
+
+## 目录结构
+
+```
+bot.py              稳健策略
+bot_aggr.py         激进策略
+botx.py             通用多策略引擎（cppi / mom / rev / brk / ai）
+app.py              本地 HTTP 服务：K线、分时、盘口、量化诊断、策略摘要
+daily.py            每日汇总
+index.html          前端单页
+echarts.min.js      本地图表库
+profiles/           五套策略配置
+bot-config.json     稳健参数
+aggr-config.json    激进参数
+
+backtest_ai.py      状态自适应日线回测
+backtest_t*.py      ORB 做 T 回测与参数扫描
+verify_t*.py        做 T 核对脚本
+test_t_end2end.py   做 T 端到端用例
+
+RULES.md            交易规则
+STRATEGIES.md       七套策略速查
+QUANT_FRAMEWORK.md  策略说明书
+QUANT_FULL_CHAIN.txt 全链路说明（数据/决策/自动化/LLM）
+ai-journal.md       决策日志模板
+systemd/            服务与定时器
+open-check.sh       开盘核对脚本
+```
+
+## 接口
+
+| 路径 | 说明 |
+|---|---|
+| `/api/kline?code=&klt=` | K 线 |
+| `/api/quote?code=` | 单只报价 |
+| `/api/quotes?codes=` | 批量报价 |
+| `/api/quant?code=` | 量化诊断（评分、指标、六策略共识） |
+| `/api/bot` | 稳健策略摘要 |
+| `/api/aggr` | 激进策略摘要 |
+| `/api/x` | 通用引擎全部策略汇总 |
+| `/api/x/<name>` | 单只（cppi / mom / rev / brk / ai） |
 
 ## 回测
 
 - 口径：日线，收盘信号、次日开盘成交，含佣金/印花/过户与整手约束
 - 样本：2026-02-24 ~ 2026-11-30（189 个交易日，23 只标的）
 - 状态自适应基线：收益 +3.16%，最大回撤 11.28%，84 笔，胜率 31.7%
+- ORB 在 1 分钟与 5 分钟两套数据上做过参数扫描
+
+注意：四套经典策略参数尚未完成完整回测，仅作同口径对照；样本期短且含明显趋势段，结果不可外推。
 
 ## 免责声明
 
