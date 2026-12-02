@@ -1,0 +1,17 @@
+__pycache__/
+*.pyc
+*.lock
+*.log
+*.bak*
+__pycache__/
+*-state.json
+.qcache.json*
+*.tmp
+apk/
+srcref/
+data/
+_pkg/
+*.zip
+backtest_t_*.json
+handoff-*.md
+turtle_ref.py
